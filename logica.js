@@ -424,12 +424,17 @@ async function updateStats() {
 
   document.getElementById('stat-available').textContent = avail.length
   document.getElementById('stat-sold-count').textContent = totalVendidoMes
-  document.getElementById('stat-invested').textContent = 'R$ ' + invested.toFixed(2)
+  document.getElementById('stat-invested').textContent = moeda(invested)
   if (salesResult.error || expensesResult.error) { toast('Não foi possível carregar o resumo financeiro completo', 'error'); return }
   const sales = salesResult.data || [], expenses = expensesResult.data || []
   document.getElementById('stat-revenue').textContent = moeda(sales.reduce((n, x) => n + Number(x.preco_venda || 0), 0))
   document.getElementById('stat-profit').textContent = moeda(sales.reduce((n, x) => n + Number(x.lucro || 0), 0))
   document.getElementById('stat-expenses').textContent = moeda(expenses.reduce((n, x) => n + Number(x.valor || 0), 0))
+  const resultado = sales.reduce((n, x) => n + Number(x.lucro || 0), 0) - expenses.reduce((n, x) => n + Number(x.valor || 0), 0)
+  const netEl = document.getElementById('stat-net')
+  netEl.textContent = moeda(resultado)
+  netEl.classList.toggle('profit-positive', resultado >= 0)
+  netEl.classList.toggle('profit-negative', resultado < 0)
 }
 
 function inicioDoMes() { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString() }
