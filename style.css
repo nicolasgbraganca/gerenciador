@@ -315,19 +315,6 @@ body {
   border-radius: 10px;
 }
 
-.login-nav {
-  margin-top: 20px;
-  font-size: 13px;
-  color: var(--text2);
-}
-
-.login-nav a {
-  color: var(--wood);
-  cursor: pointer;
-  font-weight: 600;
-  text-decoration: none;
-}
-
 /* ========== LAYOUT PRINCIPAL ========== */
 #app {
   display: none;
@@ -692,61 +679,6 @@ tbody tr:hover {
 .filter-bar input {
   flex: 1;
   min-width: 180px;
-}
-
-/* ---- CATALOG (PUBLIC) ---- */
-#page-catalog {
-  background: var(--bg);
-}
-
-.catalog-header {
-  background: linear-gradient(135deg, var(--wood-dark), var(--wood));
-  padding: 40px 32px;
-  color: #fff;
-  border-radius: 0 0 24px 24px;
-  margin: -32px -32px 32px -32px;
-}
-
-.catalog-header h1 {
-  font-family: 'Playfair Display', serif;
-  font-size: 2.5rem;
-}
-
-.catalog-header p {
-  opacity: .8;
-  margin-top: 6px;
-}
-
-.catalog-contact {
-  display: flex;
-  gap: 20px;
-  flex-wrap: wrap;
-  margin-top: 20px;
-}
-
-.catalog-contact-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  background: rgba(255, 255, 255, .15);
-  padding: 8px 14px;
-  border-radius: 20px;
-}
-
-/* ---- SELL MODAL ---- */
-.sell-section {
-  background: var(--bg);
-  border-radius: 10px;
-  padding: 16px;
-  margin-top: 16px;
-}
-
-.sell-section h4 {
-  font-weight: 700;
-  color: var(--wood-dark);
-  margin-bottom: 12px;
-  font-size: 14px;
 }
 
 /* ---- PROFIT ROW ---- */
