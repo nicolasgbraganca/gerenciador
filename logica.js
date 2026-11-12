@@ -460,14 +460,27 @@ async function annulSale(id) {
 }
 
 function renderExpenses() {
-  const rows = STATE.expenses.map(e => `<tr><td>${escapeHTML(new Date(`${e.data}T00:00:00`).toLocaleDateString('pt-BR'))}</td><td>${escapeHTML(e.descricao)}</td><td>${moeda(e.valor)}</td></tr>`).join('')
-  document.getElementById('expenses-list').innerHTML = rows ? tableHTML(['Data','Descrição','Valor'], rows) : '<div class="empty-state">Nenhuma despesa registrada ainda.</div>'
+  const rows = STATE.expenses.map(e => `<tr><td>${escapeHTML(new Date(`${e.data}T00:00:00`).toLocaleDateString('pt-BR'))}</td><td>${escapeHTML(e.descricao)}</td><td>${moeda(e.valor)}</td><td><button class="btn btn-ghost btn-sm" onclick="editExpense('${e.id}')">Editar</button></td></tr>`).join('')
+  document.getElementById('expenses-list').innerHTML = rows ? tableHTML(['Data','Descrição','Valor','Ação'], rows) : '<div class="empty-state">Nenhuma despesa registrada ainda.</div>'
 }
 
 function openExpenseModal() {
+  document.getElementById('expense-id').value = ''
+  document.getElementById('expense-modal-title').textContent = 'Registrar despesa'
   document.getElementById('expense-description').value = ''
   document.getElementById('expense-amount').value = ''
   document.getElementById('expense-date').value = hojeLocal()
+  openModal('modal-expense')
+}
+
+function editExpense(id) {
+  const expense = STATE.expenses.find(item => String(item.id) === String(id))
+  if (!expense) return
+  document.getElementById('expense-id').value = expense.id
+  document.getElementById('expense-modal-title').textContent = 'Editar despesa'
+  document.getElementById('expense-description').value = expense.descricao
+  document.getElementById('expense-amount').value = expense.valor
+  document.getElementById('expense-date').value = expense.data
   openModal('modal-expense')
 }
 
@@ -475,12 +488,16 @@ async function saveExpense() {
   const descricao = document.getElementById('expense-description').value.trim()
   const valor = Number(document.getElementById('expense-amount').value)
   const data = document.getElementById('expense-date').value || hojeLocal()
+  const id = document.getElementById('expense-id').value
   if (!descricao || !Number.isFinite(valor) || valor <= 0) { toast('Informe descrição e valor válido', 'error'); return }
-  const { error } = await _supabase.from('despesas').insert({ descricao, valor, data })
+  const query = id
+    ? _supabase.from('despesas').update({ descricao, valor, data }).eq('id', id)
+    : _supabase.from('despesas').insert({ descricao, valor, data })
+  const { error } = await query
   if (error) { toast('Não foi possível salvar. Confira se a migração do banco foi aplicada.', 'error'); return }
   closeModal('modal-expense')
   await carregarExpenses(); renderExpenses(); await updateStats()
-  toast('Despesa registrada', 'success')
+  toast(id ? 'Despesa atualizada' : 'Despesa registrada', 'success')
 }
 
 function exportCsv(kind) {

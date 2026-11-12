@@ -288,11 +288,12 @@
     </div>
   </div>
 
-  <!-- CONFIGURAÇÕES LOJA -->
+  <!-- REGISTRAR / EDITAR DESPESA -->
   <div class="modal-overlay" id="modal-expense">
     <div class="modal" style="max-width:440px;">
       <button class="modal-close" onclick="closeModal('modal-expense')">✕</button>
-      <h2>Registrar despesa</h2>
+      <h2 id="expense-modal-title">Registrar despesa</h2>
+      <input type="hidden" id="expense-id">
       <div class="form-group"><label for="expense-description">Descrição *</label><input id="expense-description" type="text" placeholder="Ex.: transporte, reforma"></div>
       <div class="form-row"><div class="form-group"><label for="expense-amount">Valor (R$) *</label><input id="expense-amount" type="number" min="0.01" step="0.01"></div><div class="form-group"><label for="expense-date">Data</label><input id="expense-date" type="date"></div></div>
       <div class="form-actions"><button class="btn btn-ghost" onclick="closeModal('modal-expense')">Cancelar</button><button class="btn btn-primary" onclick="saveExpense()">Salvar despesa</button></div>
