@@ -8,6 +8,7 @@ let STATE = {
   products: [], sales: [], expenses: [],
   tempImgs: [],
   editingProductId: null,
+  authReady: false,
 }
 
 // ===================== BOOT =====================
@@ -23,15 +24,24 @@ document.addEventListener('DOMContentLoaded', async () => {
     o.addEventListener('click', e => { if (e.target === o) o.classList.remove('active') })
   })
 
-  // Sobrescreve botões de novo produto
-  document.querySelectorAll('[onclick="openModal(\'modal-product\')"]').forEach(btn => {
-    btn.setAttribute('onclick', 'openProductModal()')
+  // Reage a login/logout/expiração de sessão
+  _supabase.auth.onAuthStateChange((event, session) => {
+    if (session) {
+      if (!STATE.authReady) { STATE.authReady = true; entrarNoApp() }
+      return
+    }
+    const wasReady = STATE.authReady
+    STATE.authReady = false
+    resetAppToLogin(event === 'SIGNED_OUT')
+    if (!wasReady && event !== 'SIGNED_OUT') {
+      document.getElementById('page-login').style.display = 'flex'
+    }
   })
 
   // Verifica sessão ativa
   const { data: { session } } = await _supabase.auth.getSession()
-  if (session) entrarNoApp()
-  else document.getElementById('page-login').style.display = 'flex'
+  if (session && !STATE.authReady) { STATE.authReady = true; entrarNoApp() }
+  else if (!session) document.getElementById('page-login').style.display = 'flex'
 })
 
 // ===================== AUTH =====================
@@ -40,22 +50,32 @@ async function doLogin() {
   const pass = document.getElementById('login-pass').value
   if (!email || !pass) { toast('Preencha e-mail e senha', 'error'); return }
 
-  const { error } = await _supabase.auth.signInWithPassword({ email, password: pass })
-  if (error) {
-    toast('E-mail ou senha incorretos', 'error')
-  } else {
-    entrarNoApp()
-  }
+  await withButtonLoading('login-btn', 'Entrando...', async () => {
+    const { error } = await _supabase.auth.signInWithPassword({ email, password: pass })
+    if (error) {
+      toast('E-mail ou senha incorretos', 'error')
+      return
+    }
+    // onAuthStateChange cuida da entrada no app
+  })
 }
 
 async function doLogout() {
   await _supabase.auth.signOut()
+  resetAppToLogin(true)
+}
+
+function resetAppToLogin(manual = false) {
   STATE.products = []
   STATE.sales = []
   STATE.expenses = []
+  STATE.tempImgs = []
+  STATE.editingProductId = null
+  STATE.authReady = false
   document.getElementById('app').style.display = 'none'
   document.getElementById('page-login').style.display = 'flex'
   document.getElementById('login-pass').value = ''
+  if (!manual) toast('Sessão encerrada. Faça login novamente.', 'error')
 }
 
 function entrarNoApp() {
@@ -68,7 +88,7 @@ function entrarNoApp() {
 }
 
 // ===================== NAVIGATION =====================
-function showPage(name) {
+async function showPage(name) {
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'))
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'))
   const pg = document.getElementById('page-' + name)
@@ -76,10 +96,25 @@ function showPage(name) {
   const nav = document.querySelector(`[data-page="${name}"]`)
   if (nav) nav.classList.add('active')
 
-  if (name === 'dashboard') carregarProdutos().then(() => { updateStats(); renderDashRecent() })
-  if (name === 'products') carregarProdutos().then(renderProducts)
-  if (name === 'sales') carregarSales().then(renderSales)
-  if (name === 'expenses') carregarExpenses().then(renderExpenses)
+  try {
+    if (name === 'dashboard') {
+      await carregarProdutos()
+      renderDashRecent()
+      await updateStats()
+    } else if (name === 'products') {
+      await carregarProdutos()
+      renderProducts()
+    } else if (name === 'sales') {
+      await carregarSales()
+      renderSales()
+    } else if (name === 'expenses') {
+      await carregarExpenses()
+      renderExpenses()
+    }
+  } catch (error) {
+    console.error(error)
+    toast('Não foi possível carregar os dados desta tela.', 'error')
+  }
 }
 
 // ===================== TOAST =====================
@@ -95,6 +130,18 @@ function toast(msg, type = '') {
 // ===================== MODALS =====================
 function openModal(id) { document.getElementById(id).classList.add('active') }
 function closeModal(id) { document.getElementById(id).classList.remove('active') }
+
+async function withButtonLoading(buttonId, loadingText, fn) {
+  const btn = document.getElementById(buttonId)
+  if (btn?.dataset.loading === '1') return
+  const original = btn ? btn.textContent : ''
+  if (btn) { btn.dataset.loading = '1'; btn.disabled = true; btn.textContent = loadingText }
+  try {
+    return await fn()
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = original; delete btn.dataset.loading }
+  }
+}
 
 // ===================== BANCO DE DADOS =====================
 async function carregarProdutos() {
@@ -122,29 +169,59 @@ async function carregarExpenses() {
   STATE.expenses = data || []
 }
 
-async function carregarVendasMes() {
-  const agora = new Date()
-  const inicioMes = new Date(agora.getFullYear(), agora.getMonth(), 1).toISOString()
-  const fimMes = new Date(agora.getFullYear(), agora.getMonth() + 1, 0, 23, 59, 59).toISOString()
-
-  const { count, error } = await _supabase
-    .from('vendas')
-    .select('id', { count: 'exact', head: true })
-    .gte('vendido_em', inicioMes)
-    .lte('vendido_em', fimMes)
-    .eq('anulada', false)
-
-  if (error) { toast('Erro ao carregar vendas', 'error'); return 0 }
-  return count || 0
+// ===================== IMAGES =====================
+async function handleImgs(e) {
+  const files = Array.from(e.target.files || [])
+  for (const file of files) {
+    try {
+      STATE.tempImgs.push(await prepararImagem(file))
+      renderImgPreview()
+    } catch (error) {
+      console.error(error)
+      toast('Não foi possível processar uma das imagens.', 'error')
+    }
+  }
+  e.target.value = ''
 }
 
-// ===================== IMAGES =====================
-function handleImgs(e) {
-  Array.from(e.target.files).forEach(f => {
-    const r = new FileReader()
-    r.onload = ev => { STATE.tempImgs.push(ev.target.result); renderImgPreview() }
-    r.readAsDataURL(f)
+function carregarImagem(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = () => reject(new Error('Falha ao carregar imagem'))
+    img.src = src
   })
+}
+
+async function prepararImagem(file) {
+  if (!String(file.type || '').startsWith('image/')) throw new Error('Arquivo inválido')
+  const dataUrl = await new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = ev => resolve(String(ev.target?.result || ''))
+    r.onerror = () => reject(new Error('Falha ao ler imagem'))
+    r.readAsDataURL(file)
+  })
+
+  // GIF mantém o arquivo original (pode ser animado). Demais formatos são otimizados.
+  if (file.type === 'image/gif') return dataUrl
+
+  const img = await carregarImagem(dataUrl)
+  const maxSide = 1600
+  const scale = Math.min(1, maxSide / Math.max(img.width, img.height))
+  const width = Math.max(1, Math.round(img.width * scale))
+  const height = Math.max(1, Math.round(img.height * scale))
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return dataUrl
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, width, height)
+  ctx.drawImage(img, 0, 0, width, height)
+
+  const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg'
+  const quality = type === 'image/jpeg' ? 0.82 : undefined
+  return canvas.toDataURL(type, quality)
 }
 
 async function persistImages(images, folder) {
@@ -220,30 +297,32 @@ async function saveProduct() {
   }
 
   const editId = document.getElementById('product-id').value
-  let fotos
-  try { fotos = await persistImages(STATE.tempImgs, 'produtos') }
-  catch (error) { console.error(error); toast('Não foi possível enviar as fotos. Confira o bucket de imagens no Supabase.', 'error'); return }
+  await withButtonLoading('product-save-btn', 'Salvando...', async () => {
+    let fotos
+    try { fotos = await persistImages(STATE.tempImgs, 'produtos') }
+    catch (error) { console.error(error); toast('Não foi possível enviar as fotos. Confira o bucket de imagens no Supabase.', 'error'); return }
 
-  if (editId) {
-    const atualizacao = { nome, custo, preco, descricao }
-    if (STATE.tempImgs.length) atualizacao.fotos = fotos
-    const { error } = await _supabase.from('produtos').update(atualizacao).eq('id', editId)
-    if (error) { toast('Erro ao atualizar produto', 'error'); return }
-    toast('Produto atualizado!', 'success')
-  } else {
-    const { error } = await _supabase.from('produtos').insert({
-      nome, custo, preco, descricao, fotos, vendido: false
-    })
-    if (error) { toast('Erro ao cadastrar produto', 'error'); return }
-    toast('Produto cadastrado! 🎉', 'success')
-  }
+    if (editId) {
+      const atualizacao = { nome, custo, preco, descricao }
+      if (STATE.tempImgs.length) atualizacao.fotos = fotos
+      const { error } = await _supabase.from('produtos').update(atualizacao).eq('id', editId)
+      if (error) { toast('Erro ao atualizar produto', 'error'); return }
+      toast('Produto atualizado!', 'success')
+    } else {
+      const { error } = await _supabase.from('produtos').insert({
+        nome, custo, preco, descricao, fotos, vendido: false
+      })
+      if (error) { toast('Erro ao cadastrar produto', 'error'); return }
+      toast('Produto cadastrado! 🎉', 'success')
+    }
 
-  STATE.tempImgs = []
-  closeModal('modal-product')
-  await carregarProdutos()
-  renderProducts()
-  renderDashRecent()
-  updateStats()
+    STATE.tempImgs = []
+    closeModal('modal-product')
+    await carregarProdutos()
+    renderProducts()
+    renderDashRecent()
+    await updateStats()
+  })
 }
 
 function editProduct(id) {
@@ -288,16 +367,18 @@ async function confirmSell() {
   if (!Number.isFinite(precoVenda) || precoVenda <= 0) { toast('Informe um preço final válido', 'error'); return }
   if (precoVenda < Number(p.custo) && !confirm('O preço final ficou abaixo do custo. Registrar mesmo assim?')) return
 
-  const { data: venda, error } = await _supabase.rpc('registrar_venda', { p_produto_id: id, p_preco_venda: precoVenda })
-  if (error) { toast('Não foi possível registrar a venda. Confira se a migração foi aplicada.', 'error'); return }
-  const lucro = Number(venda?.lucro ?? (precoVenda - Number(p.custo)))
+  await withButtonLoading('sell-confirm-btn', 'Registrando...', async () => {
+    const { data: venda, error } = await _supabase.rpc('registrar_venda', { p_produto_id: id, p_preco_venda: precoVenda })
+    if (error) { console.error(error); toast('Não foi possível registrar a venda. Confira se a migração foi aplicada.', 'error'); return }
+    const lucro = Number(venda?.lucro ?? (precoVenda - Number(p.custo)))
 
-  closeModal('modal-sell')
-  await carregarProdutos()
-  renderProducts()
-  renderDashRecent()
-  updateStats()
-  toast(`Venda registrada! Lucro: R$ ${lucro.toFixed(2)} 💰`, 'success')
+    closeModal('modal-sell')
+    await carregarProdutos()
+    renderProducts()
+    renderDashRecent()
+    await updateStats()
+    toast(`Venda registrada! Lucro: R$ ${lucro.toFixed(2)} 💰`, 'success')
+  })
 }
 
 // ===================== RENDER =====================
@@ -352,23 +433,26 @@ function renderDashRecent() {
 async function updateStats() {
   const avail = getAvailableProducts()
   const invested = avail.reduce((a, p) => a + Number(p.custo || 0), 0)
-  const totalVendidoMes = await carregarVendasMes()
   const [salesResult, expensesResult] = await Promise.all([
-    _supabase.from('vendas').select('preco_venda,lucro').eq('anulada', false).gte('vendido_em', inicioDoMes()).
-      lte('vendido_em', fimDoMes()),
-    _supabase.from('despesas').select('valor').gte('data', dataInicioDoMes()).
-      lte('data', dataFimDoMes())
+    _supabase.from('vendas').select('preco_venda,lucro').eq('anulada', false)
+      .gte('vendido_em', inicioDoMes()).lte('vendido_em', fimDoMes()),
+    _supabase.from('despesas').select('valor').gte('data', dataInicioDoMes()).lte('data', dataFimDoMes())
   ])
 
   document.getElementById('stat-available').textContent = avail.length
-  document.getElementById('stat-sold-count').textContent = totalVendidoMes
   document.getElementById('stat-invested').textContent = moeda(invested)
-  if (salesResult.error || expensesResult.error) { toast('Não foi possível carregar o resumo financeiro completo', 'error'); return }
-  const sales = salesResult.data || [], expenses = expensesResult.data || []
-  document.getElementById('stat-revenue').textContent = moeda(sales.reduce((n, x) => n + Number(x.preco_venda || 0), 0))
-  document.getElementById('stat-profit').textContent = moeda(sales.reduce((n, x) => n + Number(x.lucro || 0), 0))
-  document.getElementById('stat-expenses').textContent = moeda(expenses.reduce((n, x) => n + Number(x.valor || 0), 0))
-  const resultado = sales.reduce((n, x) => n + Number(x.lucro || 0), 0) - expenses.reduce((n, x) => n + Number(x.valor || 0), 0)
+  if (salesResult.error || expensesResult.error) { console.error(salesResult.error || expensesResult.error); toast('Não foi possível carregar o resumo financeiro completo', 'error'); return }
+  const sales = salesResult.data || []
+  const expenses = expensesResult.data || []
+  const receita = sales.reduce((n, x) => n + Number(x.preco_venda || 0), 0)
+  const lucroBruto = sales.reduce((n, x) => n + Number(x.lucro || 0), 0)
+  const totalDespesas = expenses.reduce((n, x) => n + Number(x.valor || 0), 0)
+  const resultado = lucroBruto - totalDespesas
+
+  document.getElementById('stat-sold-count').textContent = sales.length
+  document.getElementById('stat-revenue').textContent = moeda(receita)
+  document.getElementById('stat-profit').textContent = moeda(lucroBruto)
+  document.getElementById('stat-expenses').textContent = moeda(totalDespesas)
   const netEl = document.getElementById('stat-net')
   netEl.textContent = moeda(resultado)
   netEl.classList.toggle('profit-positive', resultado >= 0)
@@ -397,7 +481,7 @@ function renderSales() {
 async function annulSale(id) {
   if (!confirm('Anular esta venda? O produto voltará ao estoque e a venda ficará marcada no histórico.')) return
   const { error } = await _supabase.rpc('anular_venda', { p_venda_id: id })
-  if (error) { toast('Não foi possível anular a venda. Confira se a migração foi aplicada.', 'error'); return }
+  if (error) { console.error(error); toast('Não foi possível anular a venda. Confira se a migração foi aplicada.', 'error'); return }
   await carregarSales(); await carregarProdutos(); renderSales(); renderProducts(); renderDashRecent(); await updateStats()
   toast('Venda anulada e produto devolvido ao estoque', 'success')
 }
@@ -433,14 +517,16 @@ async function saveExpense() {
   const data = document.getElementById('expense-date').value || hojeLocal()
   const id = document.getElementById('expense-id').value
   if (!descricao || !Number.isFinite(valor) || valor <= 0) { toast('Informe descrição e valor válido', 'error'); return }
-  const query = id
-    ? _supabase.from('despesas').update({ descricao, valor, data }).eq('id', id)
-    : _supabase.from('despesas').insert({ descricao, valor, data })
-  const { error } = await query
-  if (error) { toast('Não foi possível salvar. Confira se a migração do banco foi aplicada.', 'error'); return }
-  closeModal('modal-expense')
-  await carregarExpenses(); renderExpenses(); await updateStats()
-  toast(id ? 'Despesa atualizada' : 'Despesa registrada', 'success')
+  await withButtonLoading('expense-save-btn', 'Salvando...', async () => {
+    const query = id
+      ? _supabase.from('despesas').update({ descricao, valor, data }).eq('id', id)
+      : _supabase.from('despesas').insert({ descricao, valor, data })
+    const { error } = await query
+    if (error) { console.error(error); toast('Não foi possível salvar. Confira se a migração do banco foi aplicada.', 'error'); return }
+    closeModal('modal-expense')
+    await carregarExpenses(); renderExpenses(); await updateStats()
+    toast(id ? 'Despesa atualizada' : 'Despesa registrada', 'success')
+  })
 }
 
 function exportCsv(kind) {

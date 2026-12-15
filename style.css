@@ -216,6 +216,11 @@ body {
   background: var(--bg2);
 }
 
+.btn:disabled {
+  opacity: .65;
+  cursor: not-allowed;
+}
+
 .btn-sm {
   padding: 6px 14px;
   font-size: 12px;
@@ -692,9 +697,11 @@ tbody tr:hover {
   font-weight: 700;
 }
 
-.stat-card.green { border-color: var(--success); }
 .table-wrap { overflow-x: auto; }
 .sale-cancelled { opacity: .55; text-decoration: line-through; }
+
+.section-spacer { margin-top: 8px; }
+.section-title { font-size: 1.3rem; }
 
 /* ---- EMPTY STATE ---- */
 .empty-state {
